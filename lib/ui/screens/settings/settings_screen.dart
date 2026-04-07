@@ -11,6 +11,7 @@ import 'package:inventory_management/providers/product_provider.dart';
 import 'package:inventory_management/providers/inventory_provider.dart';
 import 'package:inventory_management/providers/purchase_provider.dart';
 import 'package:inventory_management/providers/sale_provider.dart';
+import 'package:inventory_management/services/google_drive_service.dart';
 import 'package:inventory_management/utils/formatters.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -175,15 +176,7 @@ class SettingsScreen extends ConsumerWidget {
 
           // Google Drive
           _SectionTitle('Google Drive'),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.cloud),
-              title: const Text('Google Drive Sync'),
-              subtitle: const Text('Coming soon — connect to sync backups'),
-              trailing: const Icon(Icons.chevron_right),
-              enabled: false,
-            ),
-          ),
+          _GoogleDriveSection(ref: ref),
           const SizedBox(height: 20),
 
           // About
@@ -217,6 +210,160 @@ class _SectionTitle extends StatelessWidget {
           color: Theme.of(context).colorScheme.onSurfaceVariant,
         ),
       ),
+    );
+  }
+}
+
+class _GoogleDriveSection extends StatefulWidget {
+  final WidgetRef ref;
+  const _GoogleDriveSection({required this.ref});
+
+  @override
+  State<_GoogleDriveSection> createState() => _GoogleDriveSectionState();
+}
+
+class _GoogleDriveSectionState extends State<_GoogleDriveSection> {
+  final _drive = GoogleDriveService.instance;
+  bool _loading = false;
+  List<Map<String, dynamic>> _driveBackups = [];
+
+  @override
+  void initState() {
+    super.initState();
+    if (_drive.isConnected) _loadDriveBackups();
+  }
+
+  Future<void> _loadDriveBackups() async {
+    setState(() => _loading = true);
+    try {
+      _driveBackups = await _drive.listBackups();
+    } catch (_) {}
+    if (mounted) setState(() => _loading = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+
+    if (!_drive.isConnected) {
+      return Card(
+        child: ListTile(
+          leading: const Icon(Icons.cloud_off),
+          title: const Text('Connect Google Drive'),
+          subtitle: const Text('Sync backups to the cloud'),
+          trailing: _loading
+              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Icon(Icons.chevron_right),
+          onTap: _loading ? null : () async {
+            setState(() => _loading = true);
+            final ok = await _drive.connect();
+            if (ok) await _loadDriveBackups();
+            if (mounted) {
+              setState(() => _loading = false);
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                content: Text(ok ? 'Connected to Google Drive' : 'Connection failed'),
+                backgroundColor: ok ? Colors.green : Colors.red,
+              ));
+            }
+          },
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.cloud_done, color: Colors.green),
+            title: Text(_drive.userEmail ?? 'Google Drive Connected'),
+            subtitle: const Text('Backups synced to cloud'),
+            trailing: TextButton(
+              onPressed: () async {
+                await _drive.disconnect();
+                setState(() => _driveBackups = []);
+              },
+              child: Text('Disconnect', style: TextStyle(color: cs.error)),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.cloud_upload),
+            title: const Text('Upload Backup Now'),
+            onTap: () async {
+              try {
+                final dir = await getTemporaryDirectory();
+                final ts = DateTime.now().toIso8601String().replaceAll(':', '-').split('.').first;
+                final path = '${dir.path}/drive_backup_$ts.zip';
+                await widget.ref.read(backupRepositoryProvider).createBackup(path);
+                await _drive.uploadBackup(path);
+                await _loadDriveBackups();
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Backup uploaded'), backgroundColor: Colors.green));
+                }
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Upload failed: $e'), backgroundColor: Colors.red));
+                }
+              }
+            },
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (_loading)
+          const Center(child: CircularProgressIndicator())
+        else if (_driveBackups.isNotEmpty)
+          ...List.generate(_driveBackups.length, (i) {
+            final b = _driveBackups[i];
+            return Card(
+              margin: const EdgeInsets.only(bottom: 6),
+              child: ListTile(
+                leading: const Icon(Icons.cloud_outlined),
+                title: Text(b['name'] as String? ?? '', style: const TextStyle(fontSize: 13)),
+                subtitle: Text('${b['size_mb']} MB'),
+                trailing: IconButton(
+                  icon: const Icon(Icons.download, size: 20),
+                  tooltip: 'Restore from Drive',
+                  onPressed: () async {
+                    final confirm = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('Restore from Drive'),
+                        content: const Text('Replace current data with this cloud backup?'),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                          TextButton(onPressed: () => Navigator.pop(ctx, true),
+                            child: Text('Restore', style: TextStyle(color: cs.error))),
+                        ],
+                      ),
+                    );
+                    if (confirm != true) return;
+                    try {
+                      final dir = await getTemporaryDirectory();
+                      final destPath = '${dir.path}/drive_restore.zip';
+                      await _drive.downloadBackup(b['id'] as String, destPath);
+                      await widget.ref.read(backupRepositoryProvider).restoreBackup(destPath);
+                      widget.ref.invalidate(productsProvider);
+                      widget.ref.invalidate(inventorySummaryProvider);
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Restored from Drive'), backgroundColor: Colors.green));
+                      }
+                    } catch (e) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('Restore failed: $e'), backgroundColor: Colors.red));
+                      }
+                    }
+                  },
+                ),
+              ),
+            );
+          }),
+      ],
     );
   }
 }

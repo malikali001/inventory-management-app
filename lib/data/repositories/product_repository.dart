@@ -1,4 +1,6 @@
+import 'dart:io';
 import 'package:sqflite/sqflite.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:inventory_management/data/database/database_helper.dart';
 import 'package:inventory_management/data/models/product.dart';
 
@@ -107,8 +109,31 @@ class ProductRepository {
 
   Future<void> deleteProduct(int id) async {
     final db = await _db;
+    // Get image path for cleanup
+    final rows = await db.query('products', columns: ['image_path'],
+      where: 'id = ?', whereArgs: [id]);
+    final imagePath = rows.isNotEmpty ? (rows.first['image_path'] as String?) : null;
+
+    // Delete all related records (cascade)
+    await db.delete('sale_items', where: 'product_id = ?', whereArgs: [id]);
+    await db.delete('purchase_items', where: 'product_id = ?', whereArgs: [id]);
+    await db.delete('product_units', where: 'product_id = ?', whereArgs: [id]);
     await db.delete('inventory', where: 'product_id = ?', whereArgs: [id]);
     await db.delete('products', where: 'id = ?', whereArgs: [id]);
+
+    // Clean up image file
+    if (imagePath != null && imagePath.isNotEmpty) {
+      await _deleteProductImage(imagePath);
+    }
+  }
+
+  Future<void> _deleteProductImage(String filename) async {
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final path = '${dir.path}/InventoryManager/product_images/$filename';
+      final file = File(path);
+      if (await file.exists()) await file.delete();
+    } catch (_) {}
   }
 
   // Unit management
