@@ -292,10 +292,11 @@ class _SaleItemCard extends StatelessWidget {
             const SizedBox(height: 8),
             Row(
               children: [
-                SizedBox(
-                  width: 120,
+                Expanded(
+                  flex: 2,
                   child: DropdownButtonFormField<int>(
                     value: entry.unit?.id,
+                    isExpanded: true,
                     decoration: const InputDecoration(labelText: 'Unit', isDense: true),
                     items: units.map((u) => DropdownMenuItem(
                       value: u.id, child: Text(u.unitName),

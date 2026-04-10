@@ -228,8 +228,7 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                           ),
                         ),
                         const SizedBox(width: 12),
-                        SizedBox(
-                          width: 100,
+                        Expanded(
                           child: TextField(
                             decoration: const InputDecoration(
                               labelText: 'Amount',
@@ -371,10 +370,11 @@ class _PurchaseItemCard extends StatelessWidget {
             const SizedBox(height: 8),
             Row(
               children: [
-                SizedBox(
-                  width: 120,
+                Expanded(
+                  flex: 2,
                   child: DropdownButtonFormField<int>(
                     value: entry.unit?.id,
+                    isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Unit',
                       isDense: true,

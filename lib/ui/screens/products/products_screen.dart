@@ -171,6 +171,8 @@ class _ProductCard extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(product.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontWeight: FontWeight.w600,
                               color: product.isActive ? cs.onSurface : cs.outlineVariant,
@@ -191,6 +193,8 @@ class _ProductCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       '${product.category.isNotEmpty ? product.category : 'No category'} · '
                       '${Formatters.quantity(product.currentStockBase)} ${product.baseUnit}',
                       style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),

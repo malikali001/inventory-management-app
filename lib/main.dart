@@ -21,14 +21,33 @@ void main() async {
     );
   };
 
-  // Detect fresh install before DB init creates the file
-  final dbPath = await DatabaseHelper.instance.databasePath;
-  final isFreshInstall = !File(dbPath).existsSync();
+  bool isFreshInstall = true;
+  String? initError;
 
-  await DatabaseHelper.instance.database;
+  try {
+    // Detect fresh install before DB init creates the file
+    final dbPath = await DatabaseHelper.instance.databasePath;
+    isFreshInstall = !File(dbPath).existsSync();
+    await DatabaseHelper.instance.database;
+  } catch (e, stack) {
+    developer.log('Database init failed: $e', error: e, stackTrace: stack, name: 'InventoryManager');
+    initError = e.toString();
+  }
 
   runApp(ProviderScope(
-    child: InventoryApp(isFreshInstall: isFreshInstall),
+    child: initError != null
+        ? MaterialApp(
+            home: Scaffold(
+              body: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text('Failed to initialize database:\n\n$initError',
+                    textAlign: TextAlign.center),
+                ),
+              ),
+            ),
+          )
+        : InventoryApp(isFreshInstall: isFreshInstall),
   ));
 }
 
@@ -46,10 +65,11 @@ class _InventoryAppState extends ConsumerState<InventoryApp> with WidgetsBinding
     super.initState();
     WidgetsBinding.instance.addObserver(this);
 
-    // Show backup restore offer on fresh install
+    // Show backup restore offer, then onboarding on fresh install
     if (widget.isFreshInstall) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _offerBackupRestore();
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        await _offerBackupRestore();
+        if (mounted) await _showOnboarding();
       });
     }
   }
@@ -123,6 +143,46 @@ class _InventoryAppState extends ConsumerState<InventoryApp> with WidgetsBinding
         }
       }
     }
+  }
+
+  Future<void> _showOnboarding() async {
+    final router = ref.read(routerProvider);
+    await showDialog(
+      context: context,
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        return AlertDialog(
+          title: Text(
+            'Welcome to Inventory Manager!',
+            style: TextStyle(fontWeight: FontWeight.bold, color: cs.primary),
+            textAlign: TextAlign.center,
+          ),
+          content: const Text(
+            "Here's how to get started:\n\n"
+            "1.  Add your products (name, unit, category)\n"
+            "2.  Record purchases when you buy stock\n"
+            "3.  Enter daily sales at the end of each day\n"
+            "4.  Check the Dashboard for insights and reports",
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                router.push('/guide');
+              },
+              child: const Text('View User Guide'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                router.push('/products/add');
+              },
+              child: const Text('Add First Product'),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   @override

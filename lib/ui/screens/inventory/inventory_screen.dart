@@ -179,6 +179,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(row['name'] as String,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: TextStyle(fontWeight: FontWeight.w600, color: cs.onSurface)),
                                 const SizedBox(height: 2),
                                 Text(
